@@ -23,6 +23,25 @@ import {
 } from "./types/flitt.types";
 import {DeviceInfoProvider} from "./DeviceFingerprint";
 import {Bank} from "./models/Bank";
+import {SDK_VERSION} from "./version";
+
+// Debug logs must never contain the full card number or the CVV.
+function redactCardData(request: any): any {
+  if (!request || typeof request !== 'object') {
+    return request;
+  }
+  const redacted = {...request};
+  if (typeof redacted.card_number === 'string') {
+    const pan = redacted.card_number;
+    redacted.card_number = pan.length > 10
+      ? pan.slice(0, 6) + '*'.repeat(pan.length - 10) + pan.slice(-4)
+      : '*'.repeat(pan.length);
+  }
+  if (redacted.cvv2 !== undefined) {
+    redacted.cvv2 = '***';
+  }
+  return redacted;
+}
 
 export class Cloudipsp {
   private readonly __merchantId__: number;
@@ -586,7 +605,7 @@ export class Cloudipsp {
   private __callJson__(path: string, request: any): Promise<any> {
     const url = this.__baseUrl__ + path;
     if (__DEV__) {
-      console.log(`Request. ${url}`, request);
+      console.log(`Request. ${url}`, redactCardData(request));
     }
 
     return fetch(url, {
@@ -596,7 +615,7 @@ export class Cloudipsp {
         'Content-Type': 'application/json',
         'User-Agent': 'React-Native',
         'SDK-OS': Platform.OS,
-        'SDK-Version': '1.0.0'
+        'SDK-Version': SDK_VERSION
       },
       body: JSON.stringify({ request })
     })

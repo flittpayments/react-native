@@ -35,14 +35,16 @@ dependencies {
 
 ### 3. MainApplication.java
 
-Register the package in your MainApplication.java file:
+Only if the package is **not** autolinked (React Native < 0.60, or autolinking disabled), register it in your MainApplication.java file. With autolinking, adding it here as well registers the module twice.
 
 ```java
+import com.cloudipsp.rn.RNCloudipspPackage;
+
 @Override
 protected List<ReactPackage> getPackages() {
     @SuppressWarnings("UnnecessaryLocalVariable")
     List<ReactPackage> packages = new PackageList(this).getPackages();
-    packages.add(new RNFlittPackage());
+    packages.add(new RNCloudipspPackage());
     return packages;
 }
 ```
@@ -563,6 +565,15 @@ const BankPaymentScreen = () => {
 </CardLayout>
 ```
 
+### Card brands and CVV length
+
+The CVV field switches between 3 and 4 digits from the card number: American Express cards (numbers starting with 34 or 37) need a 4-digit security code, all other cards need 3. `card.isValidCvv()` applies the same rule.
+
+## Apple Pay and Google Pay card networks
+
+- **Apple Pay** uses the card networks the Flitt backend returns for the merchant (`supportedNetworks`: Visa, Mastercard, American Express, Maestro, Discover, JCB). If none are returned, the SDK offers Visa, Mastercard and American Express.
+- **Google Pay** uses the `allowedCardNetworks` from the merchant's Flitt configuration. To accept American Express through Google Pay, ask Flitt support to enable `AMEX` for your merchant.
+
 ## WebView Handling
 
 ```jsx
@@ -600,3 +611,11 @@ Cloudipsp.supportsGooglePay()
 - Use unique order IDs for each transaction.
 - Implement proper error handling for all payment methods.
 - For GooglePayButton to work correctly, you must use Google Play Services Wallet version 19.4.0.
+
+## Demo app
+
+`Example/` is a React Native app that uses this package from source (`../src`). See [Example/README.md](Example/README.md).
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).

@@ -27,5 +27,12 @@ DerivedData
 Pods
 
 
-./.deco
-./Example
+/.deco
+
+# Demo app, tests and dev-only config
+/Example
+/jest
+src/**/__tests__
+/babel.config.js
+/tsconfig.build.json
+

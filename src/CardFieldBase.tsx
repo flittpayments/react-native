@@ -58,7 +58,9 @@ export abstract class CardFieldBase extends React.Component<CloudipspInputProps,
 
   render() {
 
-    const baseMaxLength = this._maxLength();
+    // Use the runtime max length from state (e.g. CVV switches 3 <-> 4 for Amex),
+    // not the static default from _maxLength().
+    const baseMaxLength = this.state.__max_length__;
     const currentSpaceCount = this.countSpaces();
     const dynamicMaxLength = baseMaxLength + currentSpaceCount;
 

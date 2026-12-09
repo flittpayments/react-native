@@ -41,8 +41,8 @@ RCT_EXPORT_METHOD(applePay:(NSDictionary *)config
 
     NSDictionary* data = [config objectForKey:@"data"];
     PKPaymentRequest *paymentRequest = [[PKPaymentRequest alloc] init];
-    paymentRequest.countryCode = @"US";
-    paymentRequest.supportedNetworks = @[PKPaymentNetworkVisa, PKPaymentNetworkMasterCard];
+    paymentRequest.countryCode = [RNCloudipsp countryCodeFromData:data];
+    paymentRequest.supportedNetworks = [RNCloudipsp supportedNetworksFromData:data];
     paymentRequest.merchantCapabilities = PKMerchantCapability3DS;
     paymentRequest.merchantIdentifier = [data objectForKey:@"merchantIdentifier"];
     paymentRequest.currencyCode = currency;
@@ -88,9 +88,11 @@ RCT_EXPORT_METHOD(applePayComplete:(BOOL)success
                            resolve:(RCTPromiseResolveBlock)resolve
                           rejecter:(RCTPromiseRejectBlock)rejecter)
 {
-    self.applePayCompleteResolver = resolve;
     if (self.applePayCallback) {
         if (@available(iOS 11.0, *)) {
+            // The sheet is still waiting for the result: resolve once it is dismissed
+            // (see paymentAuthorizationViewControllerDidFinish:).
+            self.applePayCompleteResolver = resolve;
             void (^callback)(PKPaymentAuthorizationResult *) = self.applePayCallback;
             self.applePayCallback = nil;
         
@@ -101,8 +103,12 @@ RCT_EXPORT_METHOD(applePayComplete:(BOOL)success
                     callback([[PKPaymentAuthorizationResult alloc] initWithStatus:PKPaymentAuthorizationStatusFailure errors:nil]);
                 }
             });
+            return;
         }
     }
+    // No sheet is waiting for a result (it was already dismissed, e.g. canceled or timed out):
+    // resolve right away instead of leaving the promise pending forever.
+    resolve(nil);
 }
 
 - (void)paymentAuthorizationViewControllerDidFinish:(PKPaymentAuthorizationViewController *)controller {
@@ -159,6 +165,60 @@ API_AVAILABLE(ios(11.0))
     self.applePayResolve(data);
     self.applePayResolve = nil;
     self.applePayRejecter = nil;
+}
+
+// Maps the backend's Apple Pay `supportedNetworks` (e.g. ["visa", "mastercard", "amex"])
+// to PassKit networks. Falls back to Visa, Mastercard and Amex when nothing usable is provided.
++ (NSArray<NSString *> *)supportedNetworksFromData:(NSDictionary *)data
+{
+    NSMutableArray<NSString *> *networks = [NSMutableArray new];
+    id configured = [data isKindOfClass:[NSDictionary class]] ? [data objectForKey:@"supportedNetworks"] : nil;
+    if ([configured isKindOfClass:[NSArray class]]) {
+        for (id item in (NSArray *)configured) {
+            if (![item isKindOfClass:[NSString class]]) {
+                continue;
+            }
+            NSString *lower = [(NSString *)item lowercaseString];
+            NSString *name = [lower stringByReplacingOccurrencesOfString:@"[^a-z]"
+                                                              withString:@""
+                                                                 options:NSRegularExpressionSearch
+                                                                   range:NSMakeRange(0, lower.length)];
+            NSString *network = nil;
+            if ([name isEqualToString:@"visa"]) {
+                network = PKPaymentNetworkVisa;
+            } else if ([name isEqualToString:@"mastercard"]) {
+                network = PKPaymentNetworkMasterCard;
+            } else if ([name isEqualToString:@"amex"] || [name isEqualToString:@"americanexpress"]) {
+                network = PKPaymentNetworkAmex;
+            } else if ([name isEqualToString:@"discover"]) {
+                network = PKPaymentNetworkDiscover;
+            } else if ([name isEqualToString:@"jcb"]) {
+                if (@available(iOS 10.1, *)) {
+                    network = PKPaymentNetworkJCB;
+                }
+            } else if ([name isEqualToString:@"maestro"]) {
+                if (@available(iOS 12.0, *)) {
+                    network = PKPaymentNetworkMaestro;
+                }
+            }
+            if (network != nil && ![networks containsObject:network]) {
+                [networks addObject:network];
+            }
+        }
+    }
+    if (networks.count == 0) {
+        return @[PKPaymentNetworkVisa, PKPaymentNetworkMasterCard, PKPaymentNetworkAmex];
+    }
+    return networks;
+}
+
++ (NSString *)countryCodeFromData:(NSDictionary *)data
+{
+    id countryCode = [data isKindOfClass:[NSDictionary class]] ? [data objectForKey:@"countryCode"] : nil;
+    if ([countryCode isKindOfClass:[NSString class]] && [(NSString *)countryCode length] == 2) {
+        return [(NSString *)countryCode uppercaseString];
+    }
+    return @"US";
 }
 
 + (NSString *)paymentMethodName:(PKPaymentMethodType)type API_AVAILABLE(ios(9.0)){
