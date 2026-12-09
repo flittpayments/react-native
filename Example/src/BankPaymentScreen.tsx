@@ -1,15 +1,17 @@
 import React, {useEffect, useState} from 'react';
 import {
     View,
-    SafeAreaView,
     Text,
+    TextInput,
     Image,
     StyleSheet,
     TouchableOpacity,
     ActivityIndicator,
     FlatList
 } from 'react-native';
-import { Bank,Cloudipsp } from '@flittpayments/react-native-flitt';
+import { Bank, Cloudipsp, Order } from '@flittpayments/react-native-flitt';
+
+import {BANK_MERCHANT_ID} from './config';
 
 const PayWithBank = () => {
     const [banks, setBanks] = useState<Bank[]>([]);
@@ -18,22 +20,32 @@ const PayWithBank = () => {
     const [processing, setProcessing] = useState<boolean>(false);
 
 
-    const cloudipsp = new Cloudipsp(1549901);
+    const [token, setToken] = useState<string>('');
+    const [paymentToken, setPaymentToken] = useState<string | undefined>(undefined);
+
+    const cloudipsp = new Cloudipsp(BANK_MERCHANT_ID);
+
+    // Loads banks for an existing order token, or creates a new 1.00 GEL order when no token is given.
+    const loadBanks = async (orderToken?: string) => {
+        try {
+            setLoading(true);
+            const order = orderToken
+                ? undefined
+                : new Order(100, 'GEL', 'rn_' + Math.random(), 'test bank payment', 'test@example.com');
+            const bankList = await cloudipsp.getAvailableBanks({token: orderToken, order});
+            setPaymentToken(orderToken);
+            setBanks(bankList);
+        } catch (error) {
+            console.error("Failed to load banks:", error);
+            setBanks([]);
+        } finally {
+            setLoading(false);
+        }
+    };
 
     useEffect(() => {
-        const loadBanks = async() => {
-            try {
-                setLoading(true);
-                const bankList = await cloudipsp.getAvailableBanks({token: "9c27149ae8b649e80c4b95c1af694747c36bef3c"});
-                setBanks(bankList);
-            } catch (error) {
-                console.error("Failed to load banks:", error);
-            } finally {
-                setLoading(false);
-            }
-        };
-
         loadBanks();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const handleBankSelection = async (bank: Bank) => {
@@ -42,17 +54,18 @@ const PayWithBank = () => {
             setProcessing(true);
 
             await cloudipsp.initiateBankPayment({
-                token: "9c27149ae8b649e80c4b95c1af694747c36bef3c",
+                token: paymentToken,
+                order: paymentToken
+                    ? undefined
+                    : new Order(100, 'GEL', 'rn_' + Math.random(), 'test bank payment', 'test@example.com'),
                 bank: bank,
                 callback: {
                     onPaidSuccess: (response) => {
                         console.log("Payment successful", response);
-                        // Handle successful payment
                         setProcessing(false);
                     },
                     onPaidFailure: (error) => {
                         console.error("Payment failed", error);
-                        // Handle failed payment
                         setProcessing(false);
                     }
                 },
@@ -104,9 +117,17 @@ const PayWithBank = () => {
     );
 
     return (
-        <SafeAreaView style={styles.container}>
+        <View style={styles.container}>
             <View style={styles.header}>
                 <Text style={styles.title}>Select Payment Method</Text>
+                <TextInput
+                    value={token}
+                    onChangeText={setToken}
+                    placeholder="optional order token"
+                    autoCapitalize="none"
+                    style={styles.tokenInput}
+                    onSubmitEditing={() => loadBanks(token.trim() || undefined)}
+                />
             </View>
 
             <View style={styles.content}>
@@ -138,7 +159,7 @@ const PayWithBank = () => {
                     </View>
                 </View>
             )}
-        </SafeAreaView>
+        </View>
     );
 };
 
@@ -157,6 +178,15 @@ const styles = StyleSheet.create({
         fontSize: 18,
         fontWeight: '600',
         color: '#333333',
+    },
+    tokenInput: {
+        marginTop: 8,
+        height: 40,
+        borderWidth: 1,
+        borderColor: '#E0E0E0',
+        borderRadius: 4,
+        paddingHorizontal: 8,
+        color: '#000000',
     },
     content: {
         flex: 1,
@@ -270,7 +300,7 @@ const styles = StyleSheet.create({
         marginVertical: 8,
     },
     processingOverlay: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.absoluteFill,
         backgroundColor: 'rgba(0, 0, 0, 0.7)',
         justifyContent: 'center',
         alignItems: 'center',

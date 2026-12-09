@@ -1,49 +1,59 @@
 import React, {useRef, useState} from 'react';
-import {View} from 'react-native';
-import {CloudipspWebView, GooglePayButton} from 'react-native-cloudipsp';
+import {Alert, Platform, StyleSheet, Text, View} from 'react-native';
+import {CloudipspWebView, GooglePayButton} from '@flittpayments/react-native-flitt';
 
-const Merchant = 1396424;
-const GooglePayButton = () => {
+import {DEFAULT_MERCHANT_ID} from './config';
 
-    const _cloudipspWebViewRef = useRef<CloudipspWebView>(null);
-    const [webView, setWebView] = useState(0);
+/** The ready-made <GooglePayButton /> component (Android only). */
+const GooglePayButtonScreen = () => {
+  const webViewRef = useRef<CloudipspWebView>(null);
+  const [showWebView, setShowWebView] = useState(false);
+  const [orderId] = useState(() => 'rn_' + Math.random());
 
+  if (Platform.OS !== 'android') {
+    return <Text style={styles.text}>GooglePayButton is available on Android only.</Text>;
+  }
 
-    // Render the WebView if webView state is true
-    if (webView) {
-        return <View style={{flex:1,backgroundColor:'green'}}>
-            <CloudipspWebView ref={_cloudipspWebViewRef} />
-        </View>
-    }
+  if (showWebView) {
+    return <CloudipspWebView ref={webViewRef} />;
+  }
 
-
-    return (
-        <GooglePayButton
-            borderRadius={ 10 }
-            type={'pay'}
-            theme={'dark'}
-            style={{ width:'100%',height:60 }}
-            onStart = {() => console.log('pressed')}
-            order = {{
-                amount:10,
-                currency:'GEL',
-                orderId:'rn_' + Math.random(),
-                description:'test payment',
-                email:'test@gmail.com'
-            }}
-            merchant_id = { Merchant }
-            webView = { _cloudipspWebViewRef }
-            setWebView = {() => setWebView(1)}
-            onSuccess = {(receipt) => {
-                console.log('paymentSuccess: ', receipt)
-                setWebView(0)
-            }}
-            onError = {(error) => {
-                console.log(error)
-                setWebView(0)
-            }}
-        />
-    )
+  return (
+    <View style={styles.container}>
+      <Text style={styles.text}>The button is shown only when Google Pay is available on this device.</Text>
+      <GooglePayButton
+        borderRadius={10}
+        type="pay"
+        theme="dark"
+        style={styles.button}
+        onStart={() => console.log('GooglePayButton pressed')}
+        order={{
+          amount: 100,
+          currency: 'GEL',
+          orderId,
+          description: 'test payment',
+          email: 'test@example.com',
+        }}
+        merchant_id={DEFAULT_MERCHANT_ID}
+        webView={webViewRef}
+        setWebView={() => setShowWebView(true)}
+        onSuccess={receipt => {
+          setShowWebView(false);
+          Alert.alert('Transaction completed', `Result: ${receipt.status}`);
+        }}
+        onError={error => {
+          setShowWebView(false);
+          console.log('GooglePayButton error: ', error);
+        }}
+      />
+    </View>
+  );
 };
 
-export default GooglePayButton;
+const styles = StyleSheet.create({
+  container: {padding: 16, gap: 16},
+  text: {fontSize: 16, padding: 16},
+  button: {width: '100%', height: 60},
+});
+
+export default GooglePayButtonScreen;

@@ -1,18 +1,16 @@
 import React from 'react';
 import {
-  AppRegistry,
+  Alert,
+  Button,
+  Platform,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
-  View,
-  Button,
   TouchableOpacity,
-  StyleSheet,
-  Alert,
-  Platform,
-  SafeAreaView
+  View,
 } from 'react-native';
-
+import {Picker} from '@react-native-picker/picker';
 import {
   Card,
   CardFieldCvv,
@@ -24,11 +22,16 @@ import {
   Cloudipsp,
   CloudipspWebView,
   Order,
-} from 'react-native-cloudipsp';
+} from '@flittpayments/react-native-flitt';
 
-import {Picker} from '@react-native-picker/picker'
+import {DEFAULT_MERCHANT_ID} from './config';
 
-type Mode = 'entry' | 'default' | 'flexible';
+export type CardMode = 'default' | 'flexible';
+
+type Props = {
+  mode: CardMode;
+  onBack: () => void;
+};
 
 type State = {
   merchant: string;
@@ -36,24 +39,30 @@ type State = {
   ccy: string;
   email: string;
   description: string;
-  mode: Mode;
-  webView?: 1 | undefined;
+  status: string;
+  webView: boolean;
 };
 
-class ExampleApp extends React.Component<unknown, State> {
+const yesNo = (value: boolean) => (value ? 'true' : 'false');
+
+/**
+ * Card payment demo.
+ * - "default": the ready-made <CardInput /> component.
+ * - "flexible": your own layout built from <CardLayout /> and the CardField* inputs.
+ *
+ * "Validate" shows what the SDK thinks of the entered card without paying; the
+ * Android e2e test (e2e/amex-cvv.sh) reads that line.
+ */
+export class CardPaymentScreen extends React.Component<Props, State> {
   state: State = {
-    merchant: '1396424',
-    amount: '1',
-    ccy: 'UAH',
+    merchant: String(DEFAULT_MERCHANT_ID),
+    amount: '100',
+    ccy: 'GEL',
     email: 'example@test.com',
     description: 'test payment :)',
-    mode: 'entry'
+    status: '',
+    webView: false,
   };
-  private readonly _inputAmount = React.createRef<TextInput>();
-  private readonly _inputEmail = React.createRef<TextInput>();
-  private readonly _inputDescription = React.createRef<TextInput>();
-
-
 
   private readonly _cardInputRef = React.createRef<CardInput>();
   private readonly _cardLayoutRef = React.createRef<CardLayout>();
@@ -63,16 +72,26 @@ class ExampleApp extends React.Component<unknown, State> {
   private readonly _inputCvv = React.createRef<CardFieldCvv>();
   private readonly _cloudipspWebView = React.createRef<CloudipspWebView>();
 
-  componentDidMount() {
-    Cloudipsp.supportsApplePay()
-      .then((result) => {
-        console.log('SupportsApplePay: ', result);
-      });
-    Cloudipsp.supportsGooglePay()
-      .then((result) => {
-        console.log('SupportsGooglePay: ', result);
-      });
-  }
+  private readonly _getCard = (): Card | null => {
+    if (this.props.mode === 'default') {
+      return this._cardInputRef.current?.getCard() ?? null;
+    }
+    return this._cardLayoutRef.current?.getCard() ?? null;
+  };
+
+  private readonly _validate = () => {
+    const card = this._getCard();
+    if (!card) {
+      this.setState({status: 'no card'});
+      return;
+    }
+    const status =
+      `validNumber=${yesNo(card.isValidCardNumber())} ` +
+      `validExpiry=${yesNo(card.isValidExpireDate())} ` +
+      `validCvv=${yesNo(card.isValidCvv())} ` +
+      `validCard=${yesNo(card.isValidCard())}`;
+    this.setState({status});
+  };
 
   private readonly _getOrder = () => {
     return new Order(
@@ -80,20 +99,30 @@ class ExampleApp extends React.Component<unknown, State> {
       this.state.ccy,
       'rn_' + Math.random(),
       this.state.description,
-      this.state.email
+      this.state.email,
     );
   };
 
+  private readonly _cloudipsp = (): Cloudipsp => {
+    return new Cloudipsp(Number(this.state.merchant), payConfirmator => {
+      this.setState({webView: true});
+      return payConfirmator(this._cloudipspWebView.current!);
+    });
+  };
+
+  private readonly _onReceipt = (receipt: {status: string; paymentId: number}) => {
+    this.setState({webView: false});
+    Alert.alert('Transaction completed', `Result: ${receipt.status}\nPaymentId: ${receipt.paymentId}`);
+  };
+
+  private readonly _onError = (error: unknown) => {
+    this.setState({webView: false});
+    console.log('Payment error: ', error);
+    Alert.alert('Transaction failed', String(error));
+  };
+
   private readonly _pay = () => {
-    let card: Card | null = null;
-
-    if (this.state.mode === 'default') {
-      card = this._cardInputRef.current?.getCard() ?? null;
-    } else if (this.state.mode === 'flexible') {
-      card = this._cardLayoutRef.current?.getCard() ?? null;
-    }
-
-    const order = this._getOrder();
+    const card = this._getCard();
     if (!card || !card.isValidCardNumber()) {
       Alert.alert('Warning', 'Credit card number is not valid');
     } else if (!card.isValidExpireMonth()) {
@@ -105,293 +134,180 @@ class ExampleApp extends React.Component<unknown, State> {
     } else if (!card.isValidCvv()) {
       Alert.alert('Warning', 'CVV is not valid');
     } else {
-      const cloudipsp = this._cloudipsp();
-      cloudipsp.pay(card, order)
-        .then((receipt) => {
-          this.setState({ webView: undefined });
-          Alert.alert('Transaction Completed :)', 'Result: ' + receipt.status + '\nPaymentId: ' + receipt.paymentId);
-          console.log('Receipt: ', receipt);
-        })
-        .catch((error) => {
-          console.log('Error: ', error);
-        });
+      this._cloudipsp().pay(card, this._getOrder()).then(this._onReceipt).catch(this._onError);
     }
   };
 
-  private readonly _cloudipsp = (): Cloudipsp => {
-    return new Cloudipsp(Number(this.state.merchant), (payConfirmator) => {
-      this.setState({ webView: 1 });
-      return payConfirmator(this._cloudipspWebView.current!);
-    });
-  };
-
-  applePay = () => {
+  private readonly _walletPay = () => {
     const cloudipsp = this._cloudipsp();
     const order = this._getOrder();
-    cloudipsp.applePay(order)
-      .then((receipt) => {
-        this.setState({ webView: undefined });
-        Alert.alert('Transaction Completed :)', 'Result: ' + receipt.status + '\nPaymentId: ' + receipt.paymentId);
-        console.log('Receipt: ', receipt);
-      })
-      .catch((error) => {
-        console.log('Error: ', error);
-      });
-  };
-
-  googlePay = () => {
-    const cloudipsp = this._cloudipsp();
-    const order = this._getOrder();
-    cloudipsp.googlePay(order)
-      .then((receipt) => {
-        this.setState({ webView: undefined });
-        Alert.alert('Transaction Completed :)', 'Result: ' + receipt.status + '\nPaymentId: ' + receipt.paymentId);
-        console.log('Receipt: ', receipt);
-      })
-      .catch((error) => {
-        console.log('Error: ', error);
-        Alert.alert('Transaction Failure :(', 'Result: ' + error);
-      });
+    const payment = Platform.OS === 'ios' ? cloudipsp.applePay(order) : cloudipsp.googlePay(order);
+    payment.then(this._onReceipt).catch(this._onError);
   };
 
   render(): React.ReactNode {
-    return <SafeAreaView style={styles.flex1}>
-      {this.state.webView === undefined
-        ? this.renderScreen()
-        : <CloudipspWebView ref={this._cloudipspWebView} />
-      }
-    </SafeAreaView>
-  }
+    if (this.state.webView) {
+      return <CloudipspWebView ref={this._cloudipspWebView} />;
+    }
 
-
-  renderScreen() {
-    if (this.state.mode === 'entry') {
-      return this.renderModes();
-    } else {
-      return (<ScrollView
+    return (
+      <ScrollView
         style={styles.flex1}
-        keyboardDismissMode={'none'}
-        keyboardShouldPersistTaps={'always'}
-      >
-        <View
-          style={{ padding: 20, flex: 1 }}>
-          <TouchableOpacity onPress={() => {
-            this.setState({ mode: 'entry' });
-          }}>
-            <Text style={styles.simpleText}>{'< Modes'}</Text>
-          </TouchableOpacity>
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="always">
+        <TouchableOpacity onPress={this.props.onBack} accessibilityLabel="back">
+          <Text style={styles.link}>{'< Menu'}</Text>
+        </TouchableOpacity>
 
-          <View style={{ marginTop: 20 }}>
-            <Text style={styles.simpleText}>Merchant:</Text>
-          </View>
-          <TextInput
-            value={this.state.merchant}
-            keyboardType='numeric'
-            onChangeText={(text) => {
-              this.setState({ merchant: text });
-            }}
-            onSubmitEditing={() => {
-              this._inputAmount.current?.focus();
-            }}
-            style={styles.simpleTextInput}
-          />
-          <View style={{ marginTop: 20 }}>
-            <Text style={styles.simpleText}>Amount:</Text>
-          </View>
-          <TextInput
-            ref={this._inputAmount}
-            value={this.state.amount}
-            maxLength={7}
-            keyboardType='numeric'
-            onChangeText={(text) => {
-              this.setState({ amount: text });
-            }}
-            onSubmitEditing={() => {
-              this._inputEmail.current?.focus();
-            }}
-            style={styles.simpleTextInput}
-          />
-          <Text style={styles.simpleText}>Currency:</Text>
-          <Picker
-            selectedValue={this.state.ccy}
-            onValueChange={(value) => {
-              this.setState({ ccy: value });
-            }}>
+        {this.props.mode === 'default' ? this._renderDefaultForm() : this._renderFlexibleForm()}
 
-            <Picker.Item label="UAH" value="UAH"/>
-            <Picker.Item label="USD" value="USD"/>
-            <Picker.Item label="EUR" value="EUR"/>
-            <Picker.Item label="GBP" value="GBP"/>
-            <Picker.Item label="RUB" value="RUB"/>
-            <Picker.Item label="KZT" value="KZT"/>
-          </Picker>
-          <Text style={styles.simpleText}>Email:</Text>
-          <TextInput
-            ref={this._inputEmail}
-            value={this.state.email}
-            keyboardType='email-address'
-            onChangeText={(text) => {
-              this.setState({ email: text });
-            }}
-            onSubmitEditing={() => {
-              this._inputDescription.current?.focus();
-            }}
-            style={styles.simpleTextInput}
-          />
-          <Text style={styles.simpleText}>Description:</Text>
-          <TextInput
-            ref={this._inputDescription}
-            value={this.state.description}
-            onChangeText={(text) => {
-              this.setState({ description: text });
-            }}
-            onSubmitEditing={() => {
-              if (this.state.mode === 'default') {
-                this._cardInputRef.current?.focus();
-              } else {
-                this._inputNumber.current?.focus();
-              }
-            }}
-            style={styles.simpleTextInput}
-          />
-          {this.renderCardForm()}
-          <View style={{ marginTop: 10, flexDirection: 'row' }}>
-            <View style={styles.flex1}>
-              <Button
-                onPress={this._pay}
-                title="Pay by Card"
-              />
-            </View>
-            <View style={{ flex: 1, marginLeft: 10 }}>
-              {
-                Platform.OS === 'android'
-                  ? <Button
-                    onPress={this.googlePay}
-                    title="Google Pay"
-                  />
-                  : <Button
-                    onPress={this.applePay}
-                    title="ApplePay"
-                  />
-              }
-            </View>
+        <View style={styles.row}>
+          <View style={styles.flex1}>
+            <Button onPress={this._validate} title="Validate" testID="validateCard" accessibilityLabel="validateCard" />
+          </View>
+          <View style={[styles.flex1, styles.gap]}>
+            <Button onPress={this._pay} title="Pay by card" testID="payCard" accessibilityLabel="payCard" />
           </View>
         </View>
-      </ScrollView>);
-    }
-  }
-
-  private renderModes(): React.ReactNode {
-    return (<View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-      <View>
+        <Text style={styles.status} testID="cardStatus">
+          {this.state.status}
+        </Text>
         <Button
-          onPress={() => {
-            this.setState({ mode: 'default' });
-          }}
-          title="Default Example"
+          onPress={this._walletPay}
+          title={Platform.OS === 'ios' ? 'Apple Pay' : 'Google Pay'}
+          testID="walletPay"
         />
-        <View style={{ marginTop: 10 }}>
-          <Button
-            onPress={() => {
-              this.setState({ mode: 'flexible' });
-            }}
-            title="Flexible Example"
-          />
-        </View>
-      </View>
-    </View>);
+
+        {this._renderOrderForm()}
+      </ScrollView>
+    );
   }
 
-  private renderCardForm(): React.ReactNode {
-    if (this.state.mode === 'default') {
-      return (
-        <View>
-          <Text>Default card view</Text>
+  private _renderDefaultForm(): React.ReactNode {
+    return (
+      <View>
+        <Text style={styles.title}>{'<CardInput /> (tap "Card Number:" to fill a test card)'}</Text>
+        <CardInput
+          ref={this._cardInputRef}
+          debug={true}
+          textStyle={styles.label}
+          textInputStyle={styles.input}
+        />
+      </View>
+    );
+  }
 
-          <CardInput
-            ref={this._cardInputRef}
-            debug={true}
-            textStyle={styles.simpleText}
-            textInputStyle={styles.simpleTextInput}
+  private _renderFlexibleForm(): React.ReactNode {
+    return (
+      <CardLayout
+        ref={this._cardLayoutRef}
+        inputNumber={() => this._inputNumber.current!}
+        inputExpMm={() => this._inputExpMm.current!}
+        inputExpYy={() => this._inputExpYy.current!}
+        inputCvv={() => this._inputCvv.current!}>
+        <Text style={styles.title}>{'<CardLayout /> with CVV before expiry'}</Text>
+        <Text style={styles.label} onPress={() => this._cardLayoutRef.current?.test()}>
+          Card Number:
+        </Text>
+        <CardFieldNumber
+          ref={this._inputNumber}
+          testID="cardNumber"
+          accessibilityLabel="cardNumber"
+          style={styles.input}
+          onSubmitEditing={() => this._inputCvv.current?.focus()}
+        />
+        <Text style={styles.label}>CVV:</Text>
+        <CardFieldCvv
+          ref={this._inputCvv}
+          testID="cardCvv"
+          accessibilityLabel="cardCvv"
+          style={styles.input}
+          onSubmitEditing={() => this._inputExpMm.current?.focus()}
+        />
+        <Text style={styles.label}>Expiry:</Text>
+        <View style={styles.row}>
+          <CardFieldExpMm
+            ref={this._inputExpMm}
+            testID="cardExpMm"
+            accessibilityLabel="cardExpMm"
+            style={[styles.flex1, styles.input]}
+            placeholder="MM"
+            onSubmitEditing={() => this._inputExpYy.current?.focus()}
           />
-        </View>);
-    } else {
-      return (
-        <CardLayout
-          ref={this._cardLayoutRef}
-          inputNumber={() => this._inputNumber.current!}
-          inputExpMm={() => this._inputExpMm.current!}
-          inputExpYy={() => this._inputExpYy.current!}
-          inputCvv={() => this._inputCvv.current!}
-        >
-          <Text style={{ marginVertical: 20 }}>Card form layout. Cvv and expirity field were swapped</Text>
-          <Text
-            onPress={() => {
-              this._cardLayoutRef.current?.test();
-            }}>
-            Card Number:
-          </Text>
-          <CardFieldNumber
-            ref={this._inputNumber}
-            style={styles.simpleTextInput}
-            onSubmitEditing={() => {
-              this._inputCvv.current?.focus();
-            }}
+          <CardFieldExpYy
+            ref={this._inputExpYy}
+            testID="cardExpYy"
+            accessibilityLabel="cardExpYy"
+            style={[styles.flex1, styles.input, styles.gap]}
+            placeholder="YY"
           />
-          <Text style={{ marginTop: 10 }}>CVV:</Text>
-          <CardFieldCvv
-            ref={this._inputCvv}
-            style={styles.simpleTextInput}
-            onSubmitEditing={() => {
-              this._inputExpMm.current?.focus();
-            }}
-          />
-          <Text style={{marginTop: 10}}>Expiry:</Text>
-          <View style={{ flexDirection: 'row', flex: 1 }}>
-            <CardFieldExpMm
-              ref={this._inputExpMm}
-              style={[styles.flex1, styles.simpleTextInput]}
-              placeholder='MM'
-              onSubmitEditing={() => {
-                this._inputExpYy.current?.focus();
-              }}
-            />
-            <CardFieldExpYy
-              ref={this._inputExpYy}
-              style={[styles.flex1, styles.simpleTextInput]}
-              placeholder='YY'
-            />
-          </View>
-        </CardLayout>);
-    }
+        </View>
+      </CardLayout>
+    );
+  }
+
+  private _renderOrderForm(): React.ReactNode {
+    return (
+      <View style={styles.order}>
+        <Text style={styles.title}>Order</Text>
+        <Text style={styles.label}>Merchant:</Text>
+        <TextInput
+          value={this.state.merchant}
+          keyboardType="numeric"
+          onChangeText={merchant => this.setState({merchant})}
+          style={styles.input}
+        />
+        <Text style={styles.label}>Amount (minor units):</Text>
+        <TextInput
+          value={this.state.amount}
+          maxLength={7}
+          keyboardType="numeric"
+          onChangeText={amount => this.setState({amount})}
+          style={styles.input}
+        />
+        <Text style={styles.label}>Currency:</Text>
+        <Picker selectedValue={this.state.ccy} onValueChange={ccy => this.setState({ccy})}>
+          <Picker.Item label="GEL" value="GEL" />
+          <Picker.Item label="USD" value="USD" />
+          <Picker.Item label="EUR" value="EUR" />
+          <Picker.Item label="UAH" value="UAH" />
+          <Picker.Item label="GBP" value="GBP" />
+        </Picker>
+        <Text style={styles.label}>Email:</Text>
+        <TextInput
+          value={this.state.email}
+          keyboardType="email-address"
+          onChangeText={email => this.setState({email})}
+          style={styles.input}
+        />
+        <Text style={styles.label}>Description:</Text>
+        <TextInput
+          value={this.state.description}
+          onChangeText={description => this.setState({description})}
+          style={styles.input}
+        />
+      </View>
+    );
   }
 }
 
 const styles = StyleSheet.create({
-  flex1: {
-    flex: 1
-  },
-  buttonText: {
-    textAlign: 'center',
-    marginTop: 12,
+  flex1: {flex: 1},
+  content: {padding: 16},
+  row: {flexDirection: 'row', marginTop: 12},
+  gap: {marginLeft: 10},
+  link: {color: '#0366d6', fontSize: 16, paddingVertical: 4},
+  title: {fontSize: 16, fontWeight: '600', marginTop: 12, marginBottom: 4},
+  label: {color: '#555555', fontSize: 15, marginTop: 8, marginBottom: 4},
+  input: {
+    height: 44,
     borderWidth: 1,
-    borderColor: '#999999'
-  },
-  simpleTextInput: {
-    height: 33,
-    borderWidth: 0.5,
     borderColor: '#9900ff',
-    flex: 1,
+    borderRadius: 4,
     fontSize: 17,
-    padding: 6,
+    paddingHorizontal: 8,
+    color: '#000000',
   },
-  simpleText: {
-    color: '#ff9900',
-    fontSize: 16,
-    padding: 4,
-    marginTop: 5,
-    marginBottom: 5
-  }
+  status: {fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', fontSize: 13, marginVertical: 12},
+  order: {marginTop: 24},
 });
-
-AppRegistry.registerComponent('cloudipsp', () => ExampleApp);

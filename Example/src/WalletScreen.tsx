@@ -1,140 +1,83 @@
-import React, {useState, useEffect, useRef} from 'react';
-import {View, Button, Alert, Platform, SafeAreaView} from 'react-native';
-import {Order, Cloudipsp, CloudipspWebView} from '@flittpayments/react-native-flitt';
+import React, {useEffect, useRef, useState} from 'react';
+import {Alert, Button, Platform, StyleSheet, Text, TextInput, View} from 'react-native';
+import {Cloudipsp, CloudipspWebView, Order, Receipt} from '@flittpayments/react-native-flitt';
 
-// Merchant ID for payment processing
-const Merchant = 1396424;
+import {DEFAULT_MERCHANT_ID} from './config';
 
-const ApplePayGpay = () => {
-    // State to manage the visibility of the WebView
-    const [webView, setWebView] = useState(0);
+/**
+ * Apple Pay (iOS) / Google Pay (Android) through the Cloudipsp API.
+ * Pay with a new order, or with a token your backend created (/api/checkout/token).
+ */
+const WalletScreen = () => {
+  const [showWebView, setShowWebView] = useState(false);
+  const [supported, setSupported] = useState<boolean | null>(null);
+  const [token, setToken] = useState('');
+  const webViewRef = useRef<CloudipspWebView>(null);
 
-    // Reference to the Cloudipsp WebView component
-    const _cloudipspWebViewRef = useRef<CloudipspWebView>(null);
+  useEffect(() => {
+    const check = Platform.OS === 'ios' ? Cloudipsp.supportsApplePay() : Cloudipsp.supportsGooglePay();
+    check.then(setSupported).catch(() => setSupported(false));
+  }, []);
 
-    // State to manage if the device supports Apple Pay or Google Pay
-    const [supportedPayments, setSupportedPayments] = useState({
-        applePay:false,
-        googlePay:false
+  const cloudipsp = () =>
+    new Cloudipsp(DEFAULT_MERCHANT_ID, payConfirmator => {
+      setShowWebView(true);
+      return payConfirmator(webViewRef.current!);
     });
 
-    // Function to check if the device supports Apple Pay or Google Pay
-    const isSupportingAppleOrGPay = async () => {
-        const isIOS = Platform.OS === 'ios';
+  const done = (receipt: Receipt) => {
+    setShowWebView(false);
+    Alert.alert('Transaction completed', `Result: ${receipt.status}\nPaymentId: ${receipt.paymentId}`);
+  };
 
-        // Check for Apple Pay support on iOS devices
-        if (isIOS) {
-            const supportsApplePay = await Cloudipsp.supportsApplePay();
-            if (supportsApplePay) {
-                setSupportedPayments({ ...supportedPayments,applePay:true });
-                return;
-            }
-            Alert.alert('Apple Pay is not supported on this device');
-        }
+  const failed = (error: unknown) => {
+    setShowWebView(false);
+    console.log('Payment error: ', error);
+    Alert.alert('Transaction failed', String(error));
+  };
 
-        // Check for Google Pay support on Android devices
-        const supportsGooglePay = await Cloudipsp.supportsGooglePay();
-        if (supportsGooglePay) {
-            setSupportedPayments( { ...supportedPayments, googlePay: true } );
-            return;
-        }
-        Alert.alert('Google Pay is not supported on this device');
-    };
+  const payWithOrder = () => {
+    const order = new Order(100, 'GEL', 'rn_' + Math.random(), 'test payment', 'test@example.com');
+    const api = cloudipsp();
+    const payment = Platform.OS === 'ios' ? api.applePay(order) : api.googlePay(order);
+    payment.then(done).catch(failed);
+  };
 
-    // useEffect to run the payment support check when the component mounts
-    useEffect(() => {
-        isSupportingAppleOrGPay();
-    }, []);
+  const payWithToken = () => {
+    const api = cloudipsp();
+    const payment = Platform.OS === 'ios' ? api.applePayToken(token.trim()) : api.googlePayToken(token.trim());
+    payment.then(done).catch(failed);
+  };
 
-    // Function to initialize the Cloudipsp instance with the Merchant ID
-    const _cloudipsp = (): Cloudipsp => {
-        return new Cloudipsp(Merchant, (payConfirmator) => {
-            setWebView(1); // Show the WebView for payment confirmation
-            return payConfirmator(_cloudipspWebViewRef.current!);
-        });
-    };
+  if (showWebView) {
+    return <CloudipspWebView ref={webViewRef} />;
+  }
 
-    // Function to handle the Google Pay button press
-    const handleGooglePayPress = async () => {
-
-        const cloudipsp = _cloudipsp(); // Initialize the payment process with the merchant ID
-
-        const order = new Order(  // Create an order object
-            10, // Amount
-            'GEL', // Currency
-            'rn_' + Math.random(), // Unique order ID
-            'test payment', // Description
-            'test@gmail.com' // Customer email
-        );
-
-        try {
-            // Process the Google Pay transaction and return the receipt
-            const receipt = await cloudipsp.googlePay(order);
-            setWebView(0); // Hide the WebView after payment processing
-            console.log('Payment successful:', receipt);
-        } catch (error) {
-            // Handle payment errors
-            console.error('Payment error:', error);
-        }
-    };
-
-
-
-    // Function to handle the Google Pay button press
-    const handleGooglePayPressWithToken = async () => {
-
-        const cloudipsp = _cloudipsp(); // Initialize the payment process with the merchant ID
-
-        try {
-            // Process the Google Pay transaction and return the receipt
-            const receipt = await cloudipsp.googlePayToken('59e582f09c17acad57ff2388b96ad775d44d8db4');
-            setWebView(0); // Hide the WebView after payment processing
-            console.log('Payment successful:', receipt);
-        } catch (error) {
-            // Handle payment errors
-            console.error('Payment error:', error);
-        }
-    };
-
-    // Function to handle the Apple Pay button press
-    const handleApplePayPress = async () => {
-        const cloudipsp = _cloudipsp(); // Initialize the payment process with the merchant ID
-        const order = new Order(  // Create an order object
-            100, // Amount
-            'GEL', // Currency
-            'rn_' + Math.random(), // Unique order ID
-            'test payment', // Description
-            'test@gmail.com' // Customer email
-        );
-
-        try {
-            // Process the Apple Pay transaction and return the receipt
-            const receipt = await cloudipsp.applePay(order);
-            console.log('Payment successful:', receipt);
-        } catch (error) {
-            // Handle payment errors
-            console.error('Payment error:', error);
-        }
-    };
-
-    // Render the WebView if webView state is true
-    if (webView) {
-        return <View style={{flex:1,backgroundColor:'green'}}>
-            <CloudipspWebView ref={_cloudipspWebViewRef} />
-        </View>
-    }
-
-    // Render the main view with the Google Pay button if payment is supported
-    return (
-        <SafeAreaView>
-            {supportedPayments.googlePay && (
-                <Button title="Pay with Google Pay" onPress={handleGooglePayPress}/>
-            )}
-            {supportedPayments.applePay && (
-                <Button title="Pay with Apple Pay" onPress={handleApplePayPress}/>
-            )}
-        </SafeAreaView>
-    );
+  const wallet = Platform.OS === 'ios' ? 'Apple Pay' : 'Google Pay';
+  return (
+    <View style={styles.container}>
+      <Text style={styles.text}>
+        {supported === null ? `Checking ${wallet}...` : `${wallet} supported: ${supported}`}
+      </Text>
+      <Button title={`${wallet}: new order (1.00 GEL)`} onPress={payWithOrder} disabled={!supported} />
+      <Text style={styles.label}>Or pay an existing order token:</Text>
+      <TextInput
+        value={token}
+        onChangeText={setToken}
+        placeholder="token from /api/checkout/token"
+        autoCapitalize="none"
+        style={styles.input}
+      />
+      <Button title={`${wallet}: token`} onPress={payWithToken} disabled={!supported || !token.trim()} />
+    </View>
+  );
 };
 
-export default ApplePayGpay;
+const styles = StyleSheet.create({
+  container: {padding: 16, gap: 12},
+  text: {fontSize: 16},
+  label: {marginTop: 16, color: '#555555'},
+  input: {height: 44, borderWidth: 1, borderColor: '#9900ff', borderRadius: 4, paddingHorizontal: 8, color: '#000000'},
+});
+
+export default WalletScreen;
