@@ -95,9 +95,11 @@ export class CardLayout extends React.Component<Props> {
 
       const cardPrivate = card as unknown as CardPrivate;
 
-      this._inputNumber._setText(cardPrivate.__getCardNumber__());
-      this._inputExpMm._setText(String(cardPrivate.__getExpYy__()));
-      this._inputExpYy._setText(String(cardPrivate.__getCardNumber__()));
+      const cardNumber = cardPrivate.__getCardNumber__();
+      this._inputNumber._setText(cardNumber);
+      this._inputExpMm._setText(String(cardPrivate.__getExpMm__()).padStart(2, '0'));
+      this._inputExpYy._setText(String(cardPrivate.__getExpYy__()).padStart(2, '0'));
+      this._inputCvv._setCvv4(isCvv4Length(cardNumber));
       this._displayedCard = cardPrivate;
     } else {
       enabled = false;
@@ -114,9 +116,12 @@ export class CardLayout extends React.Component<Props> {
   };
 
   public readonly test = (): void => {
-    this._inputNumber._setText('4444555566661111');
+    const cardNumber = '4444555566661111';
+    const expYy = String((new Date().getFullYear() + 3) % 100).padStart(2, '0');
+    this._inputNumber._setText(cardNumber);
     this._inputExpMm._setText('12');
-    this._inputExpYy._setText('25');
+    this._inputExpYy._setText(expYy);
+    this._inputCvv._setCvv4(isCvv4Length(cardNumber));
     this._inputCvv._setText('111');
   };
 

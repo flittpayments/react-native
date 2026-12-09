@@ -2,7 +2,7 @@
   "extends": "@tsconfig/react-native/tsconfig.json",
   "compilerOptions": {
     "baseUrl": "./src",
-    "types": ["node"],
+    "types": ["node", "jest"],
     "noEmit": false
   },
   "include": ["./src"]
