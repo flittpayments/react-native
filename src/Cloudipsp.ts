@@ -23,6 +23,7 @@ import {
 } from "./types/flitt.types";
 import {DeviceInfoProvider} from "./DeviceFingerprint";
 import {Bank} from "./models/Bank";
+import {SDK_VERSION} from "./version";
 
 export class Cloudipsp {
   private readonly __merchantId__: number;
@@ -596,7 +597,7 @@ export class Cloudipsp {
         'Content-Type': 'application/json',
         'User-Agent': 'React-Native',
         'SDK-OS': Platform.OS,
-        'SDK-Version': '1.0.0'
+        'SDK-Version': SDK_VERSION
       },
       body: JSON.stringify({ request })
     })
